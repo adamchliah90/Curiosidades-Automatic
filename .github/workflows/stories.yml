@@ -32,6 +32,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+      - name: Recuperar gameplay en caché
+        uses: actions/cache@v4
+        with:
+          path: output_stories/minecraft_parkour.mp4
+          key: minecraft-parkour-gameplay-v1
       - name: Validar código
         run: |
           python -m py_compile main.py stories.py
