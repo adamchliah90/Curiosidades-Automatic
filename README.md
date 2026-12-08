@@ -5,6 +5,8 @@ Generador experimental de vídeos de curiosidades en español.
 ## Calendario y vídeos extra
 
 - El workflow programado intenta generar cada día un Short vertical y un vídeo largo horizontal.
+- Si se piden ambos formatos y uno falla, el otro se conserva; el artefacto guarda también `generation_report.json` con el resultado y los errores.
+- Un workflow separado valida el montaje vertical y horizontal sin consumir Gemini ni necesitar secretos.
 - Desde Actions > Generador de curiosidades > Run workflow puedes pedir un Short, un largo o ambos como contenido EXTRA. No cambia ni sustituye el calendario diario.
 - Short: 1080x1920, objetivo 45-60 segundos.
 - Largo: 1920x1080, objetivo 6-8 minutos.
