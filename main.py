@@ -82,7 +82,7 @@ def gemini_script(kind, topic=None):
         target="Guion original de 45-60 segundos, unas 100-135 palabras, exactamente 6 escenas breves."
         count=6
     else:
-        target="Guion original de 6-8 minutos, unas 850-1050 palabras, exactamente 10 escenas desarrolladas con transiciones y sin relleno."
+        target="Guion original para un vídeo de AL MENOS 8 minutos, unas 1800-2000 palabras, exactamente 10 escenas desarrolladas con transiciones y sin relleno. No resumas ni acortes: desarrolla cada apartado con explicaciones, contexto y ejemplos concretos."
         count=10
     topic_rule = f"El tema OBLIGATORIO es: {topic}. Desarrolla este mismo tema sin desviarte." if topic else "Elige un tema concreto, interesante y comprobable."
     prompt=f"""Eres guionista de un canal educativo de curiosidades.
@@ -92,7 +92,7 @@ No inventes cifras, fechas, citas ni fuentes. Si un dato no es seguro, no lo inc
 Devuelve SOLO JSON válido: {{"title":"título preciso","description":"descripción breve","scenes":[{{"narration":"texto narrado","image_query":"visual search terms in English"}}],"sources":["URL de fuente fiable"]}}
 Incluye exactamente {count} escenas. Sin emojis ni listas dentro de la narración."""
     url=f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}"
-    r=gemini_request(url,{"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.55,"responseMimeType":"application/json","maxOutputTokens":8192}})
+    r=gemini_request(url,{"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.55,"responseMimeType":"application/json","maxOutputTokens":12288}})
     raw=r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
     fence=chr(96)*3
     raw=raw.removeprefix(fence+"json").removeprefix(fence).removesuffix(fence).strip()
@@ -101,7 +101,7 @@ Incluye exactamente {count} escenas. Sin emojis ni listas dentro de la narració
     if not data.get("title") or len(scenes)!=count: raise ValueError(f"Guion incompleto: se esperaban {count} escenas.")
     if any(not s.get("narration") or not s.get("image_query") for s in scenes): raise ValueError("Escena sin narración o búsqueda visual.")
     words=sum(len(s["narration"].split()) for s in scenes)
-    if kind=="long" and words<650: raise ValueError(f"Guion largo demasiado corto: {words} palabras.")
+    if kind=="long" and words<1700: raise ValueError(f"Guion largo demasiado corto: {words} palabras; se necesitan al menos 1700 para alcanzar la duración objetivo.")
     if kind=="short" and not 65<=words<=180: raise ValueError(f"Longitud de Short incorrecta: {words} palabras.")
     return data
 
@@ -254,6 +254,8 @@ def upload(video,title,description):
 def generate_one(kind, topic=None):
     reset_output(kind); data=gemini_script(kind, topic=topic); scenes=data["scenes"]
     voice,word_boundaries=make_voice(" ".join(s["narration"].strip() for s in scenes)); duration=duration_of(voice)
+    if kind=="long" and duration<480:
+        raise ValueError(f"El audio del vídeo largo dura solo {duration/60:.1f} minutos; se requieren al menos 8 minutos.")
     weights=[max(1,len(s["narration"].split())) for s in scenes]; total=sum(weights); cursor=0; records=[]; segments=[]
     for i,(scene,w) in enumerate(zip(scenes,weights),1):
         span=duration-cursor if i==len(scenes) else duration*w/total
