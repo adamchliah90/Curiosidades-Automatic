@@ -177,7 +177,26 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--mode",choices=["short","long","both"],default=os.getenv("VIDEO_MODE","both"))
     mode=parser.parse_args().mode
-    if mode in ("short","both"): generate_one("short")
-    if mode in ("long","both"): generate_one("long")
+    kinds=["short","long"] if mode=="both" else [mode]
+    errors=[]
+    completed=[]
+    for kind in kinds:
+        try:
+            video=generate_one(kind)
+            completed.append({"kind":kind,"video":str(video)})
+        except Exception as exc:
+            message=f"{kind}: {type(exc).__name__}: {exc}"
+            print(f"ERROR al generar {message}")
+            errors.append(message)
+    # Preserve successful outputs even if another requested format fails.
+    BASE_OUT.mkdir(parents=True,exist_ok=True)
+    (BASE_OUT/"generation_report.json").write_text(
+        json.dumps({"completed":completed,"errors":errors},ensure_ascii=False,indent=2),
+        encoding="utf-8"
+    )
+    if errors:
+        raise SystemExit(1)
+    if not completed:
+        raise SystemExit("No se generó ningún vídeo.")
 
 if __name__=="__main__": main()
