@@ -85,11 +85,25 @@ def gemini_script(kind, topic=None):
         target="Guion original para un vídeo de AL MENOS 8 minutos, unas 1800-2000 palabras, exactamente 10 escenas desarrolladas con transiciones y sin relleno. No resumas ni acortes: desarrolla cada apartado con explicaciones, contexto y ejemplos concretos."
         count=10
     topic_rule = f"El tema OBLIGATORIO es: {topic}. Desarrolla este mismo tema sin desviarte." if topic else "Elige un tema concreto, interesante y comprobable."
-    prompt=f"""Eres guionista de un canal educativo de curiosidades.
+    prompt=f"""Eres el guionista principal de DatoNexo, un canal de curiosidades de alta calidad en español de España.
 {topic_rule}
-{target} Escribe en español de España. Evita salud, política partidista, sucesos violentos y teorías conspirativas.
-No inventes cifras, fechas, citas ni fuentes. Si un dato no es seguro, no lo incluyas. Explica el contexto, empieza con un gancho y termina con una conclusión.
-Devuelve SOLO JSON válido: {{"title":"título preciso","description":"descripción breve","scenes":[{{"narration":"texto narrado","image_query":"visual search terms in English"}}],"sources":["URL de fuente fiable"]}}
+{target}
+ESTRUCTURA EDITORIAL OBLIGATORIA:
+- Abre con una pregunta, dato sorprendente o contradicción que despierte curiosidad en los primeros 2-3 segundos. Nada de "¿Sabías que...?" genérico.
+- Cada escena debe aportar un dato o avance NUEVO; no repitas la misma idea con otras palabras.
+- Explica por qué ocurre, cómo se descubrió o qué consecuencias tiene. Usa comparaciones sencillas cuando ayuden a entender.
+- Mantén pequeños avances y preguntas abiertas entre escenas para que apetezca seguir viendo.
+- Cierra resolviendo la curiosidad inicial y deja una última idea memorable. CTA breve y natural solo si encaja.
+- Alterna frases cortas y medias, lenguaje claro, ritmo oral natural y español de España. Evita introducciones largas, relleno, listas leídas y frases artificiales.
+PRECISIÓN:
+- No inventes cifras, fechas, nombres, citas, experimentos ni fuentes.
+- Distingue claramente hechos demostrados, hipótesis y asuntos debatidos. No presentes teorías como hechos.
+- Prioriza explicaciones respaldadas por instituciones científicas, universidades, museos, organismos oficiales o publicaciones reconocidas.
+- Si no estás seguro de un dato concreto, omítelo o exprésalo con cautela.
+VISUAL:
+- Cada escena necesita un título visual corto de 2-5 palabras y una búsqueda en inglés de un objeto, lugar, experimento o fenómeno concreto que pueda encontrarse como foto o vídeo. Evita búsquedas abstractas o repetidas.
+- Las escenas deben tener variedad visual y estar directamente relacionadas con lo narrado.
+Devuelve SOLO JSON válido con este formato: {{"title":"título atractivo y preciso","description":"descripción breve que explique el valor del vídeo","scenes":[{{"scene_title":"título breve de escena","narration":"texto narrado","image_query":"specific visual search terms in English"}}],"sources":["URL de fuente fiable"]}}
 Incluye exactamente {count} escenas. Sin emojis ni listas dentro de la narración."""
     url=f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}"
     r=gemini_request(url,{"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.55,"responseMimeType":"application/json","maxOutputTokens":12288}})
@@ -149,22 +163,64 @@ def commons_media(query,index):
     return None,None,{"query":query,"note":"No se encontró recurso CC0/dominio público."}
 
 def fallback_image(index):
+    # Fondo abstracto de marca para cuando no aparece una imagen temática.
     im=Image.new("RGB",(W,H)); d=ImageDraw.Draw(im)
-    top=(12+index*9,24+index*5,65+index*7); bottom=(65,35,min(220,115+index*8))
+    top=(5,12,34); bottom=(20,38,86)
     for y in range(H):
-        t=y/H; d.line((0,y,W,y),fill=tuple(int(top[c]*(1-t)+bottom[c]*t) for c in range(3)))
-    cx,cy=W//2,H//2; radius=min(W,H)//3
-    d.ellipse((cx-radius,cy-radius,cx+radius,cy+radius),outline=(110,150,255),width=max(5,W//150))
-    p=OUT/f"fallback_{index:02d}.jpg"; im.save(p,quality=90); return p
+        t=y/H
+        d.line((0,y,W,y),fill=tuple(int(top[c]*(1-t)+bottom[c]*t) for c in range(3)))
+    step=max(54,W//18)
+    for x in range(0,W,step):
+        d.line((x,0,x,H),fill=(22,42,82),width=1)
+    for y in range(0,H,step):
+        d.line((0,y,W,y),fill=(22,42,82),width=1)
+    cx,cy=W//2,H//2
+    for radius in (min(W,H)//5,min(W,H)//3,min(W,H)//2):
+        d.ellipse((cx-radius,cy-radius,cx+radius,cy+radius),outline=(35,91,157),width=max(2,W//500))
+    for j in range(18):
+        x=(j*173+index*97)%W; y=(j*251+index*131)%H
+        r=3+(j%4)*2
+        d.ellipse((x-r,y-r,x+r,y+r),fill=(52,127,201))
+    p=OUT/f"fallback_{index:02d}.jpg"; im.save(p,quality=92); return p
 
-def make_segment(kind,path,index,duration):
+def make_scene_overlay(index,scene,total):
+    overlay=Image.new("RGBA",(W,H),(0,0,0,0)); d=ImageDraw.Draw(overlay)
+    short=H>W; margin=48 if short else 72
+    panel_w=W-2*margin; panel_h=230 if short else 176
+    top=62 if short else 54
+    d.rounded_rectangle((margin,top,margin+panel_w,top+panel_h),radius=28,
+                        fill=(5,12,29,205),outline=(50,151,235,230),width=3)
+    font_dir="/usr/share/fonts/truetype/dejavu"
+    try:
+        brand=ImageFont.truetype(f"{font_dir}/DejaVuSans-Bold.ttf",24 if short else 22)
+        heading=ImageFont.truetype(f"{font_dir}/DejaVuSans-Bold.ttf",42 if short else 38)
+        small=ImageFont.truetype(f"{font_dir}/DejaVuSans.ttf",19 if short else 17)
+    except OSError:
+        brand=heading=small=ImageFont.load_default()
+    d.text((margin+26,top+18),"DATO NEXO  •  CURIOSIDADES",font=brand,fill=(93,195,255,255))
+    title=(scene.get("scene_title") or f"Descubre el dato {index}").strip()
+    max_chars=30 if short else 44
+    if len(title)>max_chars: title=title[:max_chars-1].rsplit(" ",1)[0]+"…"
+    d.text((margin+26,top+(82 if short else 76)),title,font=heading,fill=(255,255,255,255),stroke_width=1,stroke_fill=(0,0,0,100))
+    d.text((margin+26,top+panel_h-37),f"CAPÍTULO {index:02d} / {total:02d}",font=small,fill=(190,211,235,255))
+    bar_y=H-(82 if short else 48)
+    d.rounded_rectangle((margin,bar_y,W-margin,bar_y+7),radius=4,fill=(255,255,255,65))
+    d.rounded_rectangle((margin,bar_y,margin+int(panel_w*index/max(1,total)),bar_y+7),radius=4,fill=(70,178,255,255))
+    p=OUT/f"overlay_{index:02d}.png"; overlay.save(p); return p
+
+def make_segment(kind,path,index,duration,scene=None,total=1):
     out=OUT/f"segment_{index:02d}.mp4"
-    crop=f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS},format=yuv420p"
+    overlay=make_scene_overlay(index,scene or {},total)
+    crop=f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS}"
     if kind=="video":
-        cmd=["ffmpeg","-y","-stream_loop","-1","-i",str(path),"-t",f"{duration:.3f}","-an","-vf",crop,"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-r",str(FPS),str(out)]
+        cmd=["ffmpeg","-y","-stream_loop","-1","-i",str(path),"-loop","1","-i",str(overlay),
+             "-t",f"{duration:.3f}","-filter_complex",f"[0:v]{crop}[base];[1:v]format=rgba[ov];[base][ov]overlay=0:0:shortest=1,format=yuv420p[v]",
+             "-map","[v]","-an","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-r",str(FPS),str(out)]
     else:
-        zoom=f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},zoompan=z='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},format=yuv420p"
-        cmd=["ffmpeg","-y","-loop","1","-framerate",str(FPS),"-i",str(path),"-t",f"{duration:.3f}","-an","-vf",zoom,"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-r",str(FPS),str(out)]
+        zoom=f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},zoompan=z='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS}"
+        cmd=["ffmpeg","-y","-loop","1","-framerate",str(FPS),"-i",str(path),"-loop","1","-i",str(overlay),
+             "-t",f"{duration:.3f}","-filter_complex",f"[0:v]{zoom}[base];[1:v]format=rgba[ov];[base][ov]overlay=0:0:shortest=1,format=yuv420p[v]",
+             "-map","[v]","-an","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-r",str(FPS),str(out)]
     run(cmd); return out
 
 async def _make_voice_with_boundaries(text, path):
@@ -210,7 +266,7 @@ def make_srt(scenes,duration,word_boundaries=None):
             word=item["text"].strip()
             if not word: continue
             group.append(item)
-            if len(group)>=8 or re.search(r"[.!?;:]$",word):
+            if len(group)>=6 or re.search(r"[.!?;:]$",word):
                 flush_group()
         flush_group()
 
@@ -221,7 +277,7 @@ def make_srt(scenes,duration,word_boundaries=None):
         for i,(scene,w) in enumerate(zip(scenes,weights),1):
             end=duration if i==len(scenes) else cursor+duration*w/total
             words=scene["narration"].split()
-            chunks=[" ".join(words[j:j+9]) for j in range(0,len(words),9)]
+            chunks=[" ".join(words[j:j+7]) for j in range(0,len(words),7)]
             span=max(.7,(end-cursor)/max(1,len(chunks)))
             for chunk in chunks:
                 stop=min(end,cursor+span)
@@ -236,8 +292,8 @@ def render(segments,audio,duration,srt,filename):
         for seg in segments: f.write(f"file '{seg.resolve().as_posix()}'\n")
     bg=OUT/"background.mp4"; run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-c","copy",str(bg)])
     sub=srt.resolve().as_posix().replace(":","\\:")
-    fs=18 if H>W else 25; margin=180 if H>W else 65
-    vf=f"subtitles='{sub}':force_style='FontName=DejaVu Sans,FontSize={fs},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV={margin}'"
+    fs=29 if H>W else 34; margin=285 if H>W else 105
+    vf=f"subtitles='{sub}':force_style='FontName=DejaVu Sans,FontSize={fs},Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00101828,BackColour=&H99061020,BorderStyle=3,Outline=2,Shadow=0,Alignment=2,MarginL=70,MarginR=70,MarginV={margin},Spacing=0.5'"
     video=OUT/filename
     run(["ffmpeg","-y","-i",str(bg),"-i",str(audio),"-vf",vf,"-r",str(FPS),"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-t",f"{duration:.2f}","-c:a","aac","-b:a","160k","-shortest","-movflags","+faststart",str(video)])
     return video
@@ -261,7 +317,7 @@ def generate_one(kind, topic=None):
         span=duration-cursor if i==len(scenes) else duration*w/total
         media,path,record=commons_media(scene["image_query"],i); records.append(record)
         if path is None: path=fallback_image(i); media="image"
-        segments.append(make_segment(media,path,i,span)); cursor+=span
+        segments.append(make_segment(media,path,i,span,scene=scene,total=len(scenes))); cursor+=span
     (OUT/"media_credits.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf-8")
     info={"title":data["title"],"description":data.get("description",""),"duration_seconds":round(duration,2),"format":f"{W}x{H}","sources_suggested_by_model":data.get("sources",[])}
     if topic: info["pair_topic"]=topic
