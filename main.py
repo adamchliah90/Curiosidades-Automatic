@@ -1,4 +1,4 @@
-import argparse, asyncio, html, json, os, re, shutil, subprocess
+import argparse, asyncio, html, json, os, re, shutil, subprocess, time
 from pathlib import Path
 import edge_tts, requests
 from PIL import Image, ImageDraw
@@ -15,6 +15,40 @@ MODEL=os.getenv("GEMINI_MODEL","gemini-2.5-flash")
 W,H,FPS=1080,1920,30
 MAX_CLIP_MB=int(os.getenv("MAX_CLIP_MB","65"))
 HEADERS={"User-Agent":"CuriosidadesAutomatic/2.0 educational project"}
+
+def gemini_request(url, payload, attempts=6):
+    """Reintenta errores temporales de Gemini con espera progresiva."""
+    transient_statuses = {429, 500, 502, 503, 504}
+    for attempt in range(attempts):
+        try:
+            response = requests.post(url, json=payload, timeout=120)
+            if response.status_code in transient_statuses:
+                if attempt == attempts - 1:
+                    raise RuntimeError(
+                        f"Gemini sigue devolviendo HTTP {response.status_code} "
+                        f"tras {attempts} intentos: {response.text[:1000]}"
+                    )
+                wait = min(60, 5 * (2 ** attempt))
+                print(
+                    f"Gemini HTTP {response.status_code}; "
+                    f"reintento {attempt + 1}/{attempts} en {wait}s."
+                )
+                time.sleep(wait)
+                continue
+            if not response.ok:
+                raise RuntimeError(
+                    f"Gemini API HTTP {response.status_code}: {response.text[:1000]}"
+                )
+            return response
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if attempt == attempts - 1:
+                raise RuntimeError(
+                    f"Gemini no respondió tras {attempts} intentos: {exc}"
+                ) from exc
+            wait = min(60, 5 * (2 ** attempt))
+            print(f"Conexión con Gemini fallida; reintento en {wait}s.")
+            time.sleep(wait)
+
 
 def run(cmd):
     subprocess.run(cmd,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
@@ -34,8 +68,7 @@ Devuelve SOLO JSON válido con este formato: {"topic":"tema concreto en una fras
 Debe permitir hacer tanto un Short como un vídeo de 6-8 minutos, con información suficiente.
 Evita salud, política partidista, sucesos violentos y teorías conspirativas."""
     url="https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+API_KEY
-    r=requests.post(url,json={"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.7,"responseMimeType":"application/json","maxOutputTokens":300}},timeout=120)
-    r.raise_for_status()
+    r=gemini_request(url,{"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.7,"responseMimeType":"application/json","maxOutputTokens":300}})
     raw=r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
     data=json.loads(raw)
     topic=data.get("topic","").strip()
@@ -59,8 +92,7 @@ No inventes cifras, fechas, citas ni fuentes. Si un dato no es seguro, no lo inc
 Devuelve SOLO JSON válido: {{"title":"título preciso","description":"descripción breve","scenes":[{{"narration":"texto narrado","image_query":"visual search terms in English"}}],"sources":["URL de fuente fiable"]}}
 Incluye exactamente {count} escenas. Sin emojis ni listas dentro de la narración."""
     url=f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={API_KEY}"
-    r=requests.post(url,json={"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.55,"responseMimeType":"application/json","maxOutputTokens":8192}},timeout=120)
-    r.raise_for_status()
+    r=gemini_request(url,{"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.55,"responseMimeType":"application/json","maxOutputTokens":8192}})
     raw=r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
     fence=chr(96)*3
     raw=raw.removeprefix(fence+"json").removeprefix(fence).removesuffix(fence).strip()
