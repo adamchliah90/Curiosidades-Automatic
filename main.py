@@ -211,6 +211,8 @@ def main():
             message=f"pair topic: {type(exc).__name__}: {exc}"
             print(f"ERROR al elegir tema común: {message}")
             errors.append(message)
+    if mode=="both" and pair_topic is None:
+        kinds=[]
     for kind in kinds:
         try:
             video=generate_one(kind, topic=pair_topic)
