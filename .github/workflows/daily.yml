@@ -1,6 +1,8 @@
 name: Generar Short de curiosidades
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: "30 16 * * *"
@@ -52,7 +54,12 @@ jobs:
           TTS_VOICE: es-ES-AlvaroNeural
           UPLOAD_TO_YOUTUBE: "false"
           YOUTUBE_PRIVACY: private
-        run: |\n          if [ -z "$GEMINI_API_KEY" ]; then\n            echo "::notice::Falta GEMINI_API_KEY; se ha probado el montaje, pero no se ha generado un vídeo real."\n            exit 0\n          fi\n          python main.py
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::notice::Falta GEMINI_API_KEY; se ha probado el montaje, pero no se ha generado un vídeo real."
+            exit 0
+          fi
+          python main.py
 
       - name: Guardar vídeo y créditos
         if: always()
