@@ -1,18 +1,28 @@
 import subprocess
-from pathlib import Path
 import main
 
 scenes = [
-    {"narration": "Esto es una prueba de subtítulos sincronizados.", "image_query": "test"},
-    {"narration": "La segunda escena comprueba el montaje vertical.", "image_query": "test"},
+    {"narration": "Prueba de fondo en movimiento y subtítulos sincronizados.", "image_query": "test"},
+    {"narration": "Segunda escena para comprobar el montaje vertical.", "image_query": "test"},
 ]
-slides = [main.make_slide(None, "PRUEBA DEL GENERADOR", i) for i in range(1, 3)]
+duration = 4.0
+segments = []
+for i in range(1, 3):
+    image = main.fallback_image(i)
+    segments.append(main.make_segment("image", image, i, 2.0))
+
 audio = main.OUT / "test_silence.mp3"
 subprocess.run([
     "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-    "-t", "4", "-q:a", "9", "-acodec", "libmp3lame", str(audio)
+    "-t", str(duration), "-q:a", "9", "-acodec", "libmp3lame", str(audio)
 ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-srt = main.make_srt(scenes, 4.0)
-video = main.render(slides, audio, 4.0, srt)
+
+srt = main.make_srt(scenes, duration)
+video = main.render(segments, audio, duration, srt)
 assert video.exists() and video.stat().st_size > 10000
-print("OK: imágenes, subtítulos y render vertical 1080x1920.")
+probe = subprocess.run([
+    "ffprobe", "-v", "error", "-select_streams", "v:0",
+    "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", str(video)
+], capture_output=True, text=True, check=True)
+assert probe.stdout.strip() == "1080x1920", probe.stdout
+print("OK: clips/fondos animados, subtítulos y MP4 vertical 1080x1920.")
