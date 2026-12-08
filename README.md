@@ -1,69 +1,33 @@
 # Curiosidades Automatic
 
-Generador experimental de YouTube Shorts de curiosidades en español.
+Generador experimental de vídeos de curiosidades en español.
 
-## Qué hace
+## Calendario y vídeos extra
 
-1. Gemini redacta un guion breve dividido en escenas.
-2. Busca recursos visuales en Wikimedia Commons.
-3. **Intenta descargar clips de vídeo reutilizables** relacionados con cada escena.
-4. Si no encuentra un clip adecuado, usa una imagen con movimiento suave (zoom/pan) como alternativa.
-5. Genera narración en español con Edge TTS.
-6. Integra subtítulos temporizados.
-7. FFmpeg monta un MP4 vertical 1080x1920.
-8. GitHub Actions ejecuta el proceso diariamente y guarda el vídeo como artefacto.
+- El workflow programado intenta generar cada día un Short vertical y un vídeo largo horizontal.
+- Desde Actions > Generador de curiosidades > Run workflow puedes pedir un Short, un largo o ambos como contenido EXTRA. No cambia ni sustituye el calendario diario.
+- Short: 1080x1920, objetivo 45-60 segundos.
+- Largo: 1920x1080, objetivo 6-8 minutos.
+- Gemini redacta; Edge TTS narra; Commons busca recursos; FFmpeg monta y subtitula.
 
-Los clips se limitan por defecto a 65 MB cada uno para evitar descargas enormes. Se pueden ajustar con la variable `MAX_CLIP_MB`.
+## Recursos visuales
 
-## Estado
+Se filtran para priorizar archivos CC0 o de dominio público. La procedencia se guarda en media_credits.json dentro del artefacto y no se añade a la descripción del canal. La licencia de cada archivo debe verificarse; este filtro no es una garantía legal automática.
 
-- [x] Guion automático con Gemini.
-- [x] Voz automática en español.
-- [x] Búsqueda de clips de vídeo en Wikimedia Commons.
-- [x] Alternativa de fondos con movimiento si no hay clips adecuados.
-- [x] Registro de autoría y licencia disponible.
-- [x] Vídeo vertical 1080x1920.
-- [x] Subtítulos integrados.
-- [x] Prueba de montaje sin consumir la API.
-- [x] Ejecución diaria en GitHub Actions.
-- [ ] Prueba real con una clave Gemini configurada.
-- [ ] Configurar OAuth de YouTube y verificar una subida privada.
-- [ ] Activar publicación automática tras revisar el resultado.
+## Secrets necesarios
 
-**La subida a YouTube sigue desactivada** hasta completar la prueba real.
+En Settings > Secrets and variables > Actions crea:
+- GEMINI_API_KEY: clave de Gemini API.
+- YOUTUBE_TOKEN_JSON: credencial OAuth de YouTube con permiso youtube.upload (cuando configuremos la subida).
 
-## Configuración necesaria
+No pegues claves ni tokens en el chat ni en el código.
 
-En GitHub abre **Settings → Secrets and variables → Actions → New repository secret** y crea:
+## Publicación y límites
 
-- `GEMINI_API_KEY`: clave de Gemini API.
+La subida está desactivada por seguridad hasta probar generación, revisar calidad y configurar OAuth. GitHub Actions, Gemini, Edge TTS y YouTube tienen cuotas y límites; no se garantiza que una ejecución diaria doble quepa siempre en los planes gratuitos. Los horarios programados pueden retrasarse.
 
-Para activar YouTube más adelante necesitaremos:
+El guion y las fuentes sugeridas por el modelo no equivalen a verificación independiente. Revisa los vídeos antes de publicarlos. Commons puede no encontrar clips adecuados y usar imágenes animadas.
 
-- `YOUTUBE_TOKEN_JSON`: credenciales OAuth de tu propia cuenta con el permiso `youtube.upload`.
+## Duplicar
 
-No pegues claves, contraseñas ni tokens en el código, commits, issues o chats.
-
-## Ejecutar una prueba
-
-1. Abre la pestaña **Actions**.
-2. Selecciona **Generar Short de curiosidades**.
-3. Pulsa **Run workflow**.
-4. Comprueba que pasan los pasos de sintaxis y montaje.
-5. Configura `GEMINI_API_KEY` para generar un vídeo real.
-6. Descarga el artefacto `curiosidades-short` para revisar el MP4 y los créditos.
-
-También se ejecuta diariamente a las 16:30 UTC. GitHub puede retrasar los horarios programados y aplica límites de uso.
-
-## Coste y límites
-
-El código no requiere una licencia de pago. GitHub Actions, Gemini API, Edge TTS y YouTube API tienen cuotas, condiciones y límites que pueden cambiar. No se garantiza uso ilimitado ni que todos los servicios permitan el alta sin tarjeta. No se activa facturación desde este repositorio.
-
-## Limitaciones conocidas
-
-- Wikimedia Commons no garantiza encontrar un clip de vídeo para cada tema; en esos casos se usa una imagen animada.
-- La búsqueda automática no garantiza que cada clip represente perfectamente la escena.
-- Los créditos se guardan en `output/media_credits.txt`; deben revisarse antes de publicar.
-- El guion se genera con IA y debe revisarse por exactitud.
-- El sistema genera un Short por ejecución, no varios vídeos al día.
-- La publicación automática aún no está activada.
+Duplica el repositorio y configura sus propios secretos, temática, idioma y voz. Duplicar proyectos no multiplica las cuotas gratuitas.
