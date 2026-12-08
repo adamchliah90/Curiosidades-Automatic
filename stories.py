@@ -25,7 +25,7 @@ Devuelve SOLO JSON: {"idea":"...", "genre":"...", "truth_basis":"real|fiction"}.
 
 def make_script(kind,idea):
     long=kind=="long"; n=10 if long else 6
-    target=("Al menos 8 minutos, 1800-2000 palabras, 10 escenas desarrolladas." if long else "45-60 segundos, 95-145 palabras, 6 escenas.")
+    target=("Al menos 8 minutos, 1800-2000 palabras, 10 escenas desarrolladas." if long else "45-60 segundos, 95-145 palabras, 6 escenas. Cuenta la historia completa en formato breve, con principio, desarrollo y desenlace. NO añadas llamada a ver otro vídeo.")
     prompt=f"""Escribe una historia cautivadora en español de España para YouTube.
 IDEA: {idea['idea']} | GÉNERO: {idea.get('genre','variado')} | BASE: {idea.get('truth_basis','real')}
 {target}
@@ -39,6 +39,32 @@ Exactamente {n} escenas, sin emojis ni relleno."""
     if not d.get("title") or len(scenes)!=n or any(not s.get("narration") for s in scenes): raise ValueError("Guion incompleto.")
     if long and words<1700: raise ValueError(f"Guion largo corto: {words} palabras.")
     if not long and not 65<=words<=180: raise ValueError(f"Short fuera de duración: {words} palabras.")
+    return d
+
+def make_related_short(long_data):
+    long_text="\\n".join(s["narration"] for s in long_data["scenes"])
+    prompt=f"""Crea el GUION CORTO PROMOCIONAL de la MISMA historia larga de abajo.
+No inventes otra historia ni cambies protagonista, escenario, hechos, misterio o sucesos.
+Debe sentirse como una versión resumida/condensada del mismo guion: gancho, desarrollo con los
+momentos clave y cierre en un punto intrigante que anime a ver la historia completa.
+Termina EXACTAMENTE con una frase natural equivalente a: "La historia completa está en mi perfil".
+La llamada a la acción solo va al final. No la pongas en título ni descripción.
+Duración 45-60 segundos, entre 95 y 145 palabras EN TOTAL incluyendo la llamada a la acción.
+Exactamente 6 escenas, español de España, narración natural, sin emojis.
+Si la historia larga se basa en hechos reales, conserva sus matices y no añadas datos.
+TÍTULO LARGO: {long_data["title"]}
+GUION LARGO:
+{long_text}
+Devuelve SOLO JSON válido: {{"title":"...", "description":"...", "scenes":[{{"scene_title":"...", "narration":"..."}}], "sources":["URL"]}}"""
+    d=ask(prompt,3500,.55)
+    scenes=d.get("scenes",[]); words=sum(len(s.get("narration","").split()) for s in scenes)
+    if not d.get("title") or len(scenes)!=6 or not 65<=words<=180:
+        raise ValueError(f"Short relacionado inválido: {words} palabras, {len(scenes)} escenas.")
+    final=" ".join(s["narration"].strip() for s in scenes).lower()
+    if not any(x in final for x in ["historia completa", "completa está en mi perfil", "completa en mi perfil"]):
+        raise ValueError("El Short relacionado no incluye la llamada a ver la historia completa en el perfil.")
+    d["description"]=f"Versión corta de: {long_data['title']}\\n\\n"+d.get("description","")
+    d["sources"]=long_data.get("sources",[])
     return d
 
 def get_gameplay():
@@ -79,9 +105,19 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument("--mode",choices=["short","long","both"],default="both"); a=p.parse_args()
     if not API: raise SystemExit("Falta GEMINI_API_KEY.")
     idea=choose_idea(); gameplay=get_gameplay(); completed=[]; errors=[]
-    for kind in (["short","long"] if a.mode=="both" else [a.mode]):
-        try: completed.append(render(kind,make_script(kind,idea),gameplay))
-        except Exception as e: errors.append(f"{kind}: {type(e).__name__}: {e}"); print("ERROR:",errors[-1])
+    if a.mode=="both":
+        # El vídeo largo es la historia principal; el Short se resume directamente de ese mismo guion.
+        try:
+            long_data=make_script("long",idea)
+            completed.append(render("long",long_data,gameplay))
+            short_data=make_related_short(long_data)
+            completed.append(render("short",short_data,gameplay))
+        except Exception as e:
+            errors.append(f"both: {type(e).__name__}: {e}"); print("ERROR:",errors[-1])
+    else:
+        # Si se solicita solo un Short, cuenta una historia completa y autónoma, sin CTA a otro vídeo.
+        try: completed.append(render(a.mode,make_script(a.mode,idea),gameplay))
+        except Exception as e: errors.append(f"{a.mode}: {type(e).__name__}: {e}"); print("ERROR:",errors[-1])
     (BASE/"generation_report.json").write_text(json.dumps({"idea":idea,"completed":completed,"errors":errors},ensure_ascii=False,indent=2),encoding="utf-8")
     if errors: raise SystemExit(1)
     if not completed: raise SystemExit("No se generó ningún vídeo.")
