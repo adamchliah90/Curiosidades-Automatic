@@ -26,7 +26,24 @@ def reset_output(kind):
     if OUT.exists(): shutil.rmtree(OUT)
     OUT.mkdir(parents=True,exist_ok=True)
 
-def gemini_script(kind):
+def gemini_pair_topic():
+    """Elige un tema común para una pareja Short + largo."""
+    if not API_KEY: raise RuntimeError("Falta GEMINI_API_KEY en GitHub Secrets.")
+    prompt = """Elige UN tema concreto, interesante y comprobable para un canal español de curiosidades.
+Devuelve SOLO JSON válido con este formato: {"topic":"tema concreto en una frase"}.
+Debe permitir hacer tanto un Short como un vídeo de 6-8 minutos, con información suficiente.
+Evita salud, política partidista, sucesos violentos y teorías conspirativas."""
+    url="https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+API_KEY
+    r=requests.post(url,json={"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.7,"responseMimeType":"application/json","maxOutputTokens":300}},timeout=120)
+    r.raise_for_status()
+    raw=r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+    data=json.loads(raw)
+    topic=data.get("topic","").strip()
+    if not topic: raise ValueError("Gemini no devolvió un tema para la pareja de vídeos.")
+    print("Tema común de la pareja:", topic)
+    return topic
+
+def gemini_script(kind, topic=None):
     if not API_KEY: raise RuntimeError("Falta GEMINI_API_KEY en GitHub Secrets.")
     if kind=="short":
         target="Guion original de 45-60 segundos, unas 100-135 palabras, exactamente 6 escenas breves."
@@ -34,7 +51,9 @@ def gemini_script(kind):
     else:
         target="Guion original de 6-8 minutos, unas 850-1050 palabras, exactamente 10 escenas desarrolladas con transiciones y sin relleno."
         count=10
-    prompt=f"""Eres guionista de un canal educativo de curiosidades. Elige un tema concreto, interesante y comprobable.
+    topic_rule = f"El tema OBLIGATORIO es: {topic}. Desarrolla este mismo tema sin desviarte." if topic else "Elige un tema concreto, interesante y comprobable."
+    prompt=f"""Eres guionista de un canal educativo de curiosidades.
+{topic_rule}
 {target} Escribe en español de España. Evita salud, política partidista, sucesos violentos y teorías conspirativas.
 No inventes cifras, fechas, citas ni fuentes. Si un dato no es seguro, no lo incluyas. Explica el contexto, empieza con un gancho y termina con una conclusión.
 Devuelve SOLO JSON válido: {{"title":"título preciso","description":"descripción breve","scenes":[{{"narration":"texto narrado","image_query":"visual search terms in English"}}],"sources":["URL de fuente fiable"]}}
@@ -157,8 +176,8 @@ def upload(video,title,description):
     result=yt.videos().insert(part="snippet,status",body=body,media_body=MediaFileUpload(str(video),mimetype="video/mp4",resumable=True)).execute()
     print("Subido a YouTube. ID:",result.get("id"))
 
-def generate_one(kind):
-    reset_output(kind); data=gemini_script(kind); scenes=data["scenes"]
+def generate_one(kind, topic=None):
+    reset_output(kind); data=gemini_script(kind, topic=topic); scenes=data["scenes"]
     voice=make_voice(" ".join(s["narration"].strip() for s in scenes)); duration=duration_of(voice)
     weights=[max(1,len(s["narration"].split())) for s in scenes]; total=sum(weights); cursor=0; records=[]; segments=[]
     for i,(scene,w) in enumerate(zip(scenes,weights),1):
@@ -167,7 +186,9 @@ def generate_one(kind):
         if path is None: path=fallback_image(i); media="image"
         segments.append(make_segment(media,path,i,span)); cursor+=span
     (OUT/"media_credits.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf-8")
-    (OUT/"video_info.json").write_text(json.dumps({"title":data["title"],"description":data.get("description",""),"duration_seconds":round(duration,2),"format":f"{W}x{H}","sources_suggested_by_model":data.get("sources",[])},ensure_ascii=False,indent=2),encoding="utf-8")
+    info={"title":data["title"],"description":data.get("description",""),"duration_seconds":round(duration,2),"format":f"{W}x{H}","sources_suggested_by_model":data.get("sources",[])}
+    if topic: info["pair_topic"]=topic
+    (OUT/"video_info.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
     srt=make_srt(scenes,duration); filename="curiosidad_short.mp4" if kind=="short" else "curiosidad_largo.mp4"
     video=render(segments,voice,duration,srt,filename); print(f"Vídeo {kind} listo: {video} ({duration/60:.1f} min)")
     if os.getenv("UPLOAD_TO_YOUTUBE","false").lower()=="true": upload(video,data["title"],data.get("description","Curiosidades"))
@@ -180,10 +201,20 @@ def main():
     kinds=["short","long"] if mode=="both" else [mode]
     errors=[]
     completed=[]
+    # Only a single --mode both run creates a related pair. Separate
+    # short-only and long-only runs always choose their own independent topics.
+    pair_topic=None
+    if mode=="both":
+        try:
+            pair_topic=gemini_pair_topic()
+        except Exception as exc:
+            message=f"pair topic: {type(exc).__name__}: {exc}"
+            print(f"ERROR al elegir tema común: {message}")
+            errors.append(message)
     for kind in kinds:
         try:
-            video=generate_one(kind)
-            completed.append({"kind":kind,"video":str(video)})
+            video=generate_one(kind, topic=pair_topic)
+            completed.append({"kind":kind,"video":str(video),"pair_topic":pair_topic})
         except Exception as exc:
             message=f"{kind}: {type(exc).__name__}: {exc}"
             print(f"ERROR al generar {message}")
