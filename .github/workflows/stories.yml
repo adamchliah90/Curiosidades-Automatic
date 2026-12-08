@@ -48,6 +48,7 @@ jobs:
           UPLOAD_TO_YOUTUBE: ${{ secrets.YOUTUBE_TOKEN_JSON != '' }}
           YOUTUBE_PRIVACY: private
           TTS_VOICE: es-ES-AlvaroNeural
+          THUMBNAIL_LABEL: HISTORIA
         run: python stories.py --mode "${{ inputs.video_type }}"
       - name: Guardar resultado
         if: always()
