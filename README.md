@@ -1,24 +1,33 @@
 # Curiosidades Automatic
 
-Automated Spanish-language curiosity video pipeline.
+Generador experimental de vídeos de curiosidades en español.
 
-## Goal
-Generate original Spanish curiosity videos using:
-- Gemini API (free tier, subject to quota) for scripts
-- Wikimedia Commons for reusable media, respecting each file's license and attribution
-- Edge TTS for narration
-- FFmpeg for video rendering
-- YouTube Data API for uploads
+## Flujo actual
+- Gemini genera un guion original en español.
+- Wikimedia Commons busca imágenes y guarda atribuciones/licencias en `output/media_credits.txt`.
+- Edge-TTS crea la narración.
+- FFmpeg monta un MP4 horizontal 16:9.
+- GitHub Actions guarda el vídeo como artefacto.
+- La subida a YouTube está preparada, pero desactivada hasta configurar OAuth.
 
-## Important limitations
-This repository is a starter implementation, not a promise of unlimited free hosting or guaranteed monetization. GitHub Actions, Gemini, Wikimedia, and YouTube each have limits and policies. YouTube upload requires OAuth credentials and a Google Cloud project. Never commit API keys, OAuth tokens, or client secrets.
+## Requisitos gratuitos (con límites)
+El código es gratuito. GitHub Actions en repositorios públicos, Gemini API y Edge-TTS están sujetos a sus políticas, cuotas y disponibilidad. No hay garantía de uso ilimitado ni de que el alta de todos los servicios sea posible sin tarjeta. No se activa facturación.
 
-## Setup
-1. Add GitHub Actions secrets:
-   - `GEMINI_API_KEY`
-   - `YOUTUBE_CLIENT_SECRETS` (OAuth client JSON)
-   - `YOUTUBE_TOKEN_JSON` (authorized token JSON)
-2. Enable Actions and allow scheduled workflows.
-3. Run **Generate video** manually once to test. After successful tests, enable the schedule in `.github/workflows/daily.yml`.
+## Configuración
+En GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
 
-The workflow is designed to fail safely when credentials are missing. Review media licenses and generated facts before enabling unattended public uploads.
+Añade:
+- `GEMINI_API_KEY`: clave de Google AI Studio.
+- `YOUTUBE_TOKEN_JSON`: JSON de credenciales OAuth de usuario autorizado con el ámbito `https://www.googleapis.com/auth/youtube.upload`.
+
+No pegues claves ni tokens en el código, commits, issues o chats.
+
+Para habilitar la subida, cambia `UPLOAD_TO_YOUTUBE` a `true` en el workflow. La privacidad inicial está configurada como `private` mediante `YOUTUBE_PRIVACY`; mantenla así durante las pruebas.
+
+## Ejecución
+- **Actions → Generar vídeo → Run workflow** para ejecutar manualmente.
+- Hay una ejecución programada diaria a las 16:00 UTC.
+- Los vídeos generados se guardan como artefactos durante 7 días.
+
+## Limitaciones importantes
+Esta es una primera base, no un sistema terminado ni probado de extremo a extremo. Actualmente genera un vídeo horizontal con imágenes fijas y narración; todavía no crea Shorts verticales, subtítulos dinámicos ni una cola inteligente de temas. La publicación pública mediante YouTube Data API puede requerir verificación del proyecto OAuth. Comprueba los datos y las licencias antes de publicar.
