@@ -1,5 +1,11 @@
 import subprocess
+import tempfile
+from pathlib import Path
 import main
+
+# Keep smoke-test media out of output/, which is reserved for real generated Shorts.
+main.OUT = Path(tempfile.mkdtemp(prefix="curiosidades-smoke-"))
+main.OUT.mkdir(parents=True, exist_ok=True)
 
 scenes = [
     {"narration": "Prueba de fondo en movimiento y subtítulos sincronizados.", "image_query": "test"},
@@ -25,4 +31,4 @@ probe = subprocess.run([
     "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", str(video)
 ], capture_output=True, text=True, check=True)
 assert probe.stdout.strip() == "1080x1920", probe.stdout
-print("OK: clips/fondos animados, subtítulos y MP4 vertical 1080x1920.")
+print("OK: fondos animados, subtítulos y MP4 vertical 1080x1920.")
