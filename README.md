@@ -24,7 +24,7 @@ No pegues claves ni tokens en el chat ni en el código.
 
 ## Publicación y límites
 
-La subida está desactivada por seguridad hasta probar generación, revisar calidad y configurar OAuth. GitHub Actions, Gemini, Edge TTS y YouTube tienen cuotas y límites; no se garantiza que una ejecución diaria doble quepa siempre en los planes gratuitos. Los horarios programados pueden retrasarse.
+Si no existe YOUTUBE_TOKEN_JSON, los vídeos se guardan como artefactos. Cuando exista ese secreto, el workflow los sube automáticamente con privacidad privada para la primera comprobación. Tras revisar una subida privada correcta, se podrá cambiar YOUTUBE_PRIVACY a public. GitHub Actions, Gemini, Edge TTS y YouTube tienen cuotas y límites; no se garantiza que una ejecución diaria doble quepa siempre en los planes gratuitos. Los horarios programados pueden retrasarse.
 
 El guion y las fuentes sugeridas por el modelo no equivalen a verificación independiente. Revisa los vídeos antes de publicarlos. Commons puede no encontrar clips adecuados y usar imágenes animadas.
 
