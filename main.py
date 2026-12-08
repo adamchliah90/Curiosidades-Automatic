@@ -1,7 +1,7 @@
 import argparse, asyncio, html, json, os, re, shutil, subprocess, time
 from pathlib import Path
 import edge_tts, requests
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -298,14 +298,80 @@ def render(segments,audio,duration,srt,filename):
     run(["ffmpeg","-y","-i",str(bg),"-i",str(audio),"-vf",vf,"-r",str(FPS),"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-t",f"{duration:.2f}","-c:a","aac","-b:a","160k","-shortest","-movflags","+faststart",str(video)])
     return video
 
-def upload(video,title,description):
+def make_thumbnail(source,title):
+    """Crea una miniatura horizontal con el primer plano del propio vídeo."""
+    frame=OUT/"thumbnail_frame.jpg"; thumb=OUT/"thumbnail.jpg"
+    run(["ffmpeg","-y","-ss","1","-i",str(source),"-frames:v","1","-vf","scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",str(frame)])
+    im=Image.open(frame).convert("RGB")
+    im=ImageEnhance.Contrast(im).enhance(1.12)
+    im=ImageEnhance.Color(im).enhance(1.08)
+    shade=Image.new("RGBA",im.size,(0,0,0,0)); sd=ImageDraw.Draw(shade)
+    for x in range(1280):
+        alpha=int(205*(1-x/1280)**1.4)
+        sd.line((x,0,x,720),fill=(3,9,23,alpha))
+    im=Image.alpha_composite(im.convert("RGBA"),shade)
+    d=ImageDraw.Draw(im)
+    try:
+        brand=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",25)
+        headline=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",66)
+        tag=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",20)
+    except OSError:
+        brand=headline=tag=ImageFont.load_default()
+    d.rounded_rectangle((62,54,340,104),radius=18,fill=(4,17,39,225),outline=(66,176,255,255),width=2)
+    d.text((82,66),"DATO NEXO",font=brand,fill=(104,203,255,255))
+    d.rounded_rectangle((64,145,280,185),radius=12,fill=(255,203,66,255))
+    d.text((82,154),"CURIOSIDAD",font=tag,fill=(16,25,42,255))
+    # Ajusta el titular a un máximo de tres líneas legibles.
+    words=title.split(); lines=[]; current=""
+    for word in words:
+        candidate=(current+" "+word).strip()
+        if d.textbbox((0,0),candidate,font=headline)[2] <= 690:
+            current=candidate
+        else:
+            if current: lines.append(current)
+            current=word
+        if len(lines)==3: break
+    if current and len(lines)<3: lines.append(current)
+    if len(lines)==3 and len(words)>sum(len(x.split()) for x in lines):
+        lines[-1]=lines[-1].rstrip(" .,:;")+"…"
+    y=225
+    for line in lines:
+        d.text((65,y),line,font=headline,fill=(255,255,255,255),stroke_width=3,stroke_fill=(0,0,0,180))
+        y+=82
+    d.rectangle((0,704,1280,720),fill=(61,174,255,255))
+    im.convert("RGB").save(thumb,quality=93,optimize=True)
+    return thumb
+
+def build_description(data,scenes,duration,kind):
+    lines=[data.get("description","").strip()]
+    if kind=="long":
+        weights=[max(1,len(x["narration"].split())) for x in scenes]
+        total=sum(weights); elapsed=0
+        lines.extend(["","CAPÍTULOS"])
+        for i,(scene,weight) in enumerate(zip(scenes,weights)):
+            seconds=int(duration*elapsed/total)
+            stamp=f"{seconds//60:02d}:{seconds%60:02d}"
+            heading=(scene.get("scene_title") or f"Parte {i+1}").strip()
+            lines.append(f"{stamp} {heading}")
+            elapsed+=weight
+    lines.extend(["","#Curiosidades #DatoNexo"])
+    return "\n".join(x for x in lines if x is not None).strip()[:3900]
+
+def upload(video,title,description,thumbnail=None):
     token=os.getenv("YOUTUBE_TOKEN_JSON","").strip()
     if not token: raise RuntimeError("Falta YOUTUBE_TOKEN_JSON en GitHub Secrets.")
     creds=Credentials.from_authorized_user_info(json.loads(token),scopes=["https://www.googleapis.com/auth/youtube.upload"])
     yt=build("youtube","v3",credentials=creds)
     body={"snippet":{"title":title[:100],"description":description[:4000],"categoryId":"27","defaultLanguage":"es"},"status":{"privacyStatus":os.getenv("YOUTUBE_PRIVACY","private"),"selfDeclaredMadeForKids":False}}
     result=yt.videos().insert(part="snippet,status",body=body,media_body=MediaFileUpload(str(video),mimetype="video/mp4",resumable=True)).execute()
-    print("Subido a YouTube. ID:",result.get("id"))
+    video_id=result.get("id")
+    print("Subido a YouTube. ID:",video_id)
+    if thumbnail and video_id:
+        try:
+            yt.thumbnails().set(videoId=video_id,media_body=MediaFileUpload(str(thumbnail),mimetype="image/jpeg")).execute()
+            print("Miniatura personalizada aplicada.")
+        except Exception as exc:
+            print("Aviso: el vídeo se subió, pero no se pudo aplicar la miniatura:",exc)
 
 def generate_one(kind, topic=None):
     reset_output(kind); data=gemini_script(kind, topic=topic); scenes=data["scenes"]
@@ -319,12 +385,14 @@ def generate_one(kind, topic=None):
         if path is None: path=fallback_image(i); media="image"
         segments.append(make_segment(media,path,i,span,scene=scene,total=len(scenes))); cursor+=span
     (OUT/"media_credits.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf-8")
-    info={"title":data["title"],"description":data.get("description",""),"duration_seconds":round(duration,2),"format":f"{W}x{H}","sources_suggested_by_model":data.get("sources",[])}
+    description=build_description(data,scenes,duration,kind)
+    thumbnail=make_thumbnail(segments[0],data["title"]) if kind=="long" else None
+    info={"title":data["title"],"description":description,"duration_seconds":round(duration,2),"format":f"{W}x{H}","thumbnail":str(thumbnail) if thumbnail else None,"sources_suggested_by_model":data.get("sources",[])}
     if topic: info["pair_topic"]=topic
     (OUT/"video_info.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
     srt=make_srt(scenes,duration,word_boundaries); filename="curiosidad_short.mp4" if kind=="short" else "curiosidad_largo.mp4"
     video=render(segments,voice,duration,srt,filename); print(f"Vídeo {kind} listo: {video} ({duration/60:.1f} min)")
-    if os.getenv("UPLOAD_TO_YOUTUBE","false").lower()=="true": upload(video,data["title"],data.get("description","Curiosidades"))
+    if os.getenv("UPLOAD_TO_YOUTUBE","false").lower()=="true": upload(video,data["title"],description,thumbnail=thumbnail)
     return video
 
 def main():
