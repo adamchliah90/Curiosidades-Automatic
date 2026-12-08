@@ -48,6 +48,7 @@ jobs:
         run: python self_test.py
 
       - name: Generar vídeo real
+        id: generate
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
@@ -57,12 +58,14 @@ jobs:
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
             echo "::notice::Falta GEMINI_API_KEY; se ha probado el montaje, pero no se ha generado un vídeo real."
+            echo "generated=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           python main.py
+          echo "generated=true" >> "$GITHUB_OUTPUT"
 
       - name: Guardar vídeo y créditos
-        if: always()
+        if: always() && steps.generate.outputs.generated == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: curiosidades-short
