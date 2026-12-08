@@ -79,7 +79,7 @@ Evita salud, política partidista, sucesos violentos y teorías conspirativas.""
 def gemini_script(kind, topic=None):
     if not API_KEY: raise RuntimeError("Falta GEMINI_API_KEY en GitHub Secrets.")
     if kind=="short":
-        target="Guion original de 45-60 segundos, unas 100-135 palabras, exactamente 6 escenas breves."
+        target="Guion original de 45-60 segundos, entre 95 y 125 palabras en total, exactamente 6 escenas breves. Respeta estrictamente el límite: ninguna escena debe alargarse."
         count=6
     else:
         target="Guion original para un vídeo de AL MENOS 8 minutos, unas 1800-2000 palabras, exactamente 10 escenas desarrolladas con transiciones y sin relleno. No resumas ni acortes: desarrolla cada apartado con explicaciones, contexto y ejemplos concretos."
@@ -116,6 +116,31 @@ Incluye exactamente {count} escenas. Sin emojis ni listas dentro de la narració
     if any(not s.get("narration") or not s.get("image_query") for s in scenes): raise ValueError("Escena sin narración o búsqueda visual.")
     words=sum(len(s["narration"].split()) for s in scenes)
     if kind=="long" and words<1700: raise ValueError(f"Guion largo demasiado corto: {words} palabras; se necesitan al menos 1700 para alcanzar la duración objetivo.")
+    if kind=="short" and words>180:
+        print(f"El guion del Short tiene {words} palabras; solicitando una versión más breve.")
+        compact_prompt = (
+            "Reescribe y comprime este guion en español de España para un YouTube Short de 45-60 segundos. "
+            "Devuelve SOLO JSON válido con las mismas claves title, description y scenes. "
+            "Conserva exactamente 6 escenas y sus image_query; cada escena debe tener narration. "
+            "El total de narration debe quedar entre 95 y 145 palabras. "
+            "Conserva el dato central, el gancho y el cierre; elimina repeticiones y detalles secundarios. "
+            "No inventes información. Guion original: " + json.dumps(data, ensure_ascii=False)
+        )
+        compact_response=gemini_request(
+            url,
+            {"contents":[{"parts":[{"text":compact_prompt}]}],
+             "generationConfig":{"temperature":0.25,"responseMimeType":"application/json","maxOutputTokens":3500}}
+        )
+        compact_raw=compact_response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+        compact_raw=compact_raw.removeprefix(fence+"json").removeprefix(fence).removesuffix(fence).strip()
+        compact_data=json.loads(compact_raw)
+        compact_scenes=compact_data.get("scenes",[])
+        compact_words=sum(len(s.get("narration","").split()) for s in compact_scenes)
+        if len(compact_scenes)!=6 or not 65<=compact_words<=180 or any(not s.get("narration") or not s.get("image_query") for s in compact_scenes):
+            raise ValueError(f"Gemini no pudo ajustar el Short a la duración: {compact_words} palabras.")
+        data=compact_data
+        scenes=compact_scenes
+        words=compact_words
     if kind=="short" and not 65<=words<=180: raise ValueError(f"Longitud de Short incorrecta: {words} palabras.")
     return data
 
