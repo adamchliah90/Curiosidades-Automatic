@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - "main.py"
+      - "stories.py"
+      - ".github/workflows/stories.yml"
       - "self_test.py"
       - "requirements.txt"
       - ".github/workflows/validate.yml"
@@ -30,7 +32,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Comprobar sintaxis
-        run: python -m py_compile main.py self_test.py
+        run: python -m py_compile main.py stories.py self_test.py
       - name: Comprobar subtítulos FFmpeg
         run: ffmpeg -hide_banner -filters | grep subtitles
       - name: Probar Short y vídeo largo sin API
