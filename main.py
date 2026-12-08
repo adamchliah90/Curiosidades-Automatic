@@ -167,24 +167,67 @@ def make_segment(kind,path,index,duration):
         cmd=["ffmpeg","-y","-loop","1","-framerate",str(FPS),"-i",str(path),"-t",f"{duration:.3f}","-an","-vf",zoom,"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-r",str(FPS),str(out)]
     run(cmd); return out
 
+async def _make_voice_with_boundaries(text, path):
+    communicate=edge_tts.Communicate(text,VOICE,rate="+2%")
+    boundaries=[]
+    with path.open("wb") as audio_file:
+        async for chunk in communicate.stream():
+            if chunk["type"]=="audio":
+                audio_file.write(chunk["data"])
+            elif chunk["type"]=="WordBoundary":
+                boundaries.append({"text":chunk.get("text",""),"start":chunk.get("offset",0)/10_000_000,"duration":chunk.get("duration",0)/10_000_000})
+    return boundaries
+
 def make_voice(text):
-    p=OUT/"voice.mp3"; asyncio.run(edge_tts.Communicate(text,VOICE,rate="+2%").save(str(p))); return p
+    p=OUT/"voice.mp3"
+    boundaries=asyncio.run(_make_voice_with_boundaries(text,p))
+    if not boundaries:
+        print("Aviso: el TTS no devolvió marcas de palabras; se usará sincronización aproximada.")
+    return p,boundaries
 
 def duration_of(path):
     r=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)],capture_output=True,text=True,check=True)
     return float(r.stdout.strip())
 
-def make_srt(scenes,duration):
-    weights=[max(1,len(s["narration"].split())) for s in scenes]; total=sum(weights); cursor=0; entries=[]
+def make_srt(scenes,duration,word_boundaries=None):
+    entries=[]
     def stamp(v):
-        ms=int(v*1000); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); s,ms=divmod(ms,1000); return f"{h:02}:{m:02}:{s:02},{ms:03}"
-    for i,(scene,w) in enumerate(zip(scenes,weights),1):
-        end=duration if i==len(scenes) else cursor+duration*w/total
-        words=scene["narration"].split(); chunks=[" ".join(words[j:j+9]) for j in range(0,len(words),9)]
-        span=max(.7,(end-cursor)/max(1,len(chunks)))
-        for chunk in chunks:
-            stop=min(end,cursor+span); entries.append(f"{len(entries)+1}\n{stamp(cursor)} --> {stamp(stop)}\n{chunk}\n"); cursor=stop
-        cursor=end
+        ms=max(0,int(v*1000)); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); s,ms=divmod(ms,1000); return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
+    # Use the actual word timestamps emitted by Edge TTS.
+    if word_boundaries:
+        group=[]
+        def flush_group():
+            if not group: return
+            start=max(0,group[0]["start"])
+            last=group[-1]
+            end=min(duration,max(start+0.25,last["start"]+max(0.12,last["duration"])))
+            caption=" ".join(item["text"].strip() for item in group if item["text"].strip())
+            if caption and end>start:
+                entries.append(f"{len(entries)+1}\n{stamp(start)} --> {stamp(end)}\n{caption}\n")
+            group.clear()
+        for item in word_boundaries:
+            word=item["text"].strip()
+            if not word: continue
+            group.append(item)
+            if len(group)>=8 or re.search(r"[.!?;:]$",word):
+                flush_group()
+        flush_group()
+
+    # Fallback for environments without word-level TTS timings.
+    if not entries:
+        weights=[max(1,len(s["narration"].split())) for s in scenes]
+        total=sum(weights); cursor=0
+        for i,(scene,w) in enumerate(zip(scenes,weights),1):
+            end=duration if i==len(scenes) else cursor+duration*w/total
+            words=scene["narration"].split()
+            chunks=[" ".join(words[j:j+9]) for j in range(0,len(words),9)]
+            span=max(.7,(end-cursor)/max(1,len(chunks)))
+            for chunk in chunks:
+                stop=min(end,cursor+span)
+                entries.append(f"{len(entries)+1}\n{stamp(cursor)} --> {stamp(stop)}\n{chunk}\n")
+                cursor=stop
+            cursor=end
     p=OUT/"subtitles.srt"; p.write_text("\n".join(entries),encoding="utf-8"); return p
 
 def render(segments,audio,duration,srt,filename):
@@ -210,7 +253,7 @@ def upload(video,title,description):
 
 def generate_one(kind, topic=None):
     reset_output(kind); data=gemini_script(kind, topic=topic); scenes=data["scenes"]
-    voice=make_voice(" ".join(s["narration"].strip() for s in scenes)); duration=duration_of(voice)
+    voice,word_boundaries=make_voice(" ".join(s["narration"].strip() for s in scenes)); duration=duration_of(voice)
     weights=[max(1,len(s["narration"].split())) for s in scenes]; total=sum(weights); cursor=0; records=[]; segments=[]
     for i,(scene,w) in enumerate(zip(scenes,weights),1):
         span=duration-cursor if i==len(scenes) else duration*w/total
@@ -221,7 +264,7 @@ def generate_one(kind, topic=None):
     info={"title":data["title"],"description":data.get("description",""),"duration_seconds":round(duration,2),"format":f"{W}x{H}","sources_suggested_by_model":data.get("sources",[])}
     if topic: info["pair_topic"]=topic
     (OUT/"video_info.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
-    srt=make_srt(scenes,duration); filename="curiosidad_short.mp4" if kind=="short" else "curiosidad_largo.mp4"
+    srt=make_srt(scenes,duration,word_boundaries); filename="curiosidad_short.mp4" if kind=="short" else "curiosidad_largo.mp4"
     video=render(segments,voice,duration,srt,filename); print(f"Vídeo {kind} listo: {video} ({duration/60:.1f} min)")
     if os.getenv("UPLOAD_TO_YOUTUBE","false").lower()=="true": upload(video,data["title"],data.get("description","Curiosidades"))
     return video
