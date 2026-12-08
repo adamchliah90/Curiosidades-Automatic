@@ -54,7 +54,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           TTS_VOICE: es-ES-AlvaroNeural
-          UPLOAD_TO_YOUTUBE: "false"
+          UPLOAD_TO_YOUTUBE: ${{ secrets.YOUTUBE_TOKEN_JSON != '' }}
           YOUTUBE_PRIVACY: private
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
