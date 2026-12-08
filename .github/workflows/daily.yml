@@ -61,13 +61,26 @@ jobs:
             echo "::error::Falta GEMINI_API_KEY en Settings > Secrets and variables > Actions."
             exit 1
           fi
+          set +e
           python main.py --mode "${{ steps.choice.outputs.mode }}"
-          echo "generated=true" >> "$GITHUB_OUTPUT"
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if find output -type f -name '*.mp4' -print -quit 2>/dev/null | grep -q .; then
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Guardar vídeos generados
-        if: steps.generate.outputs.generated == 'true'
+        if: always() && steps.generate.outputs.generated == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: curiosidades-${{ github.run_number }}
           path: output/
           if-no-files-found: error
           retention-days: 3
+      - name: Marcar generación incompleta
+        if: steps.generate.outputs.exit_code != '0' && steps.generate.outputs.exit_code != ''
+        run: |
+          echo "::error::La generación terminó con errores. Se han guardado los vídeos que sí se pudieron crear."
+          exit 1
