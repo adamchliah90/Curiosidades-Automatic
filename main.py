@@ -20,8 +20,13 @@ OUT.mkdir(exist_ok=True)
 API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 VOICE = os.getenv("TTS_VOICE", "es-ES-AlvaroNeural")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-W, H = 1080, 1920
-HEADERS = {"User-Agent": "CuriosidadesAutomatic/1.0 (educational video project)"}
+W, H, FPS = 1080, 1920, 30
+MAX_CLIP_MB = int(os.getenv("MAX_CLIP_MB", "65"))
+HEADERS = {"User-Agent": "CuriosidadesAutomatic/1.1 (educational video project)"}
+
+
+def run(cmd):
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 def gemini_script():
@@ -50,32 +55,71 @@ Incluye exactamente 6 escenas. Empieza con un gancho fuerte, desarrolla el dato 
     return data
 
 
-def find_commons_image(query, index):
+def commons_media(query, index, want_video=True):
+    """Fetch a reusable Commons video when possible; otherwise fetch a still image."""
     endpoint = "https://commons.wikimedia.org/w/api.php"
     params = {
         "action": "query", "format": "json", "generator": "search",
-        "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": 10,
-        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 1200
+        "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": 15,
+        "prop": "imageinfo", "iiprop": "url|extmetadata|size", "iiurlwidth": 1200
     }
-    response = requests.get(endpoint, params=params, headers=HEADERS, timeout=40)
+    response = requests.get(endpoint, params=params, headers=HEADERS, timeout=45)
     response.raise_for_status()
     pages = response.json().get("query", {}).get("pages", {})
-    for page in pages.values():
+    candidates = list(pages.values())
+    if want_video:
+        candidates.sort(key=lambda p: 0 if Path(p.get("title", "")).suffix.lower() in {".webm", ".ogv", ".mp4", ".mov"} else 1)
+    for page in candidates:
         info = page.get("imageinfo", [{}])[0]
         meta = info.get("extmetadata", {})
         license_name = html.unescape(meta.get("LicenseShortName", {}).get("value", "")).strip()
-        thumb = info.get("thumburl")
-        if not thumb or not license_name:
+        source_url = info.get("descriptionurl", "")
+        if not license_name:
             continue
-        image_response = requests.get(thumb, headers=HEADERS, timeout=60)
-        if image_response.ok:
-            path = OUT / f"source_{index:02d}.jpg"
-            path.write_bytes(image_response.content)
-            artist = html.unescape(meta.get("Artist", {}).get("value", "Autor no indicado"))
-            artist = re.sub("<[^>]+>", "", artist)
-            source = info.get("descriptionurl", "")
-            return path, f"{page.get('title', '')} — {artist}; licencia {license_name}; {source}"
-    return None, f"No se encontró imagen reutilizable para: {query}"
+        title = page.get("title", "")
+        ext = Path(title).suffix.lower()
+        is_video = ext in {".webm", ".ogv", ".mp4", ".mov"}
+        if want_video and is_video:
+            size = int(info.get("size", 0) or 0)
+            if size and size > MAX_CLIP_MB * 1024 * 1024:
+                continue
+            url = info.get("url")
+            if not url:
+                continue
+            try:
+                download = requests.get(url, headers=HEADERS, timeout=(20, 120), stream=True)
+                if not download.ok:
+                    continue
+                path = OUT / f"background_{index:02d}{ext}"
+                total = 0
+                with path.open("wb") as file:
+                    for chunk in download.iter_content(1024 * 512):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > MAX_CLIP_MB * 1024 * 1024:
+                            file.close()
+                            path.unlink(missing_ok=True)
+                            break
+                        file.write(chunk)
+                if path.exists() and path.stat().st_size > 100_000:
+                    artist = html.unescape(meta.get("Artist", {}).get("value", "Autor no indicado"))
+                    artist = re.sub("<[^>]+>", "", artist)
+                    return "video", path, f"{title} — {artist}; licencia {license_name}; {source_url}"
+            except requests.RequestException:
+                continue
+        if not is_video and info.get("thumburl"):
+            try:
+                img = requests.get(info["thumburl"], headers=HEADERS, timeout=45)
+                if img.ok:
+                    path = OUT / f"source_{index:02d}.jpg"
+                    path.write_bytes(img.content)
+                    artist = html.unescape(meta.get("Artist", {}).get("value", "Autor no indicado"))
+                    artist = re.sub("<[^>]+>", "", artist)
+                    return "image", path, f"{title} — {artist}; licencia {license_name}; {source_url}"
+            except requests.RequestException:
+                continue
+    return None, None, f"No se encontró recurso reutilizable para: {query}"
 
 
 def fallback_image(index):
@@ -89,43 +133,38 @@ def fallback_image(index):
         draw.line((0, y, W, y), fill=color)
     draw.ellipse((150, 480, 930, 1260), outline=(110, 150, 255), width=12)
     draw.ellipse((260, 590, 820, 1150), outline=(180, 120, 255), width=8)
-    return image
-
-
-def make_slide(image_path, title, index):
-    if image_path:
-        try:
-            source = Image.open(image_path).convert("RGB")
-            scale = max(W / source.width, H / source.height)
-            source = source.resize((int(source.width * scale), int(source.height * scale)), Image.Resampling.LANCZOS)
-            left = (source.width - W) // 2
-            top = (source.height - H) // 2
-            img = source.crop((left, top, left + W, top + H))
-        except Exception:
-            img = fallback_image(index)
-    else:
-        img = fallback_image(index)
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    draw.rectangle((0, 0, W, 250), fill=(0, 0, 0, 125))
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 46)
-    except OSError:
-        font = ImageFont.load_default()
-    lines = textwrap.wrap(title, width=28)[:2]
-    y = 55
-    for line in lines:
-        draw.text((55, y), line, font=font, fill="white", stroke_width=2, stroke_fill="black")
-        y += 65
-    result = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-    path = OUT / f"slide_{index:02d}.jpg"
-    result.save(path, quality=91)
+    path = OUT / f"fallback_{index:02d}.jpg"
+    image.save(path, quality=90)
     return path
 
 
-async def make_voice(text):
+def make_segment(media_type, media_path, index, duration):
+    segment = OUT / f"segment_{index:02d}.mp4"
+    crop = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS},format=yuv420p"
+    if media_type == "video":
+        vf = crop
+        cmd = [
+            "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(media_path),
+            "-t", f"{duration:.3f}", "-an", "-vf", vf,
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-r", str(FPS), "-movflags", "+faststart", str(segment)
+        ]
+    else:
+        # A gentle pan/zoom keeps still-image fallbacks moving instead of freezing.
+        zoom = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},zoompan=z='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={FPS},format=yuv420p"
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-framerate", str(FPS), "-i", str(media_path),
+            "-t", f"{duration:.3f}", "-an", "-vf", zoom,
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-r", str(FPS), "-movflags", "+faststart", str(segment)
+        ]
+    run(cmd)
+    return segment
+
+
+def make_voice(text):
     path = OUT / "voice.mp3"
-    await edge_tts.Communicate(text, VOICE, rate="+2%").save(str(path))
+    asyncio.run(edge_tts.Communicate(text, VOICE, rate="+2%").save(str(path)))
     return path
 
 
@@ -134,21 +173,19 @@ def make_srt(scenes, duration):
     total = sum(weights)
     cursor = 0.0
     entries = []
+    def stamp(seconds):
+        ms = int(seconds * 1000)
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02}:{m:02}:{s:02},{ms:03}"
     for i, (scene, weight) in enumerate(zip(scenes, weights), 1):
         end = duration if i == len(scenes) else cursor + duration * weight / total
-        text = scene["narration"].strip()
-        # Split long captions into readable chunks.
-        words = text.split()
+        words = scene["narration"].strip().split()
         chunks = [" ".join(words[j:j + 7]) for j in range(0, len(words), 7)]
         span = max(0.5, (end - cursor) / max(1, len(chunks)))
         for chunk in chunks:
             chunk_end = min(end, cursor + span)
-            def stamp(seconds):
-                ms = int(seconds * 1000)
-                h, ms = divmod(ms, 3600000)
-                m, ms = divmod(ms, 60000)
-                s, ms = divmod(ms, 1000)
-                return f"{h:02}:{m:02}:{s:02},{ms:03}"
             entries.append(f"{len(entries)+1}\n{stamp(cursor)} --> {stamp(chunk_end)}\n{chunk}\n")
             cursor = chunk_end
         cursor = end
@@ -157,25 +194,23 @@ def make_srt(scenes, duration):
     return srt
 
 
-def render(slides, audio, duration, srt):
-    concat = OUT / "slides.txt"
-    weights = [1] * len(slides)
-    each = duration / len(slides)
+def render(segments, audio, duration, srt):
+    concat = OUT / "segments.txt"
     with concat.open("w", encoding="utf-8") as file:
-        for slide in slides:
-            file.write(f"file '{slide.resolve().as_posix()}'\n")
-            file.write(f"duration {each:.3f}\n")
-        file.write(f"file '{slides[-1].resolve().as_posix()}'\n")
+        for segment in segments:
+            file.write(f"file '{segment.resolve().as_posix()}'\n")
+    background = OUT / "background.mp4"
+    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+         "-c", "copy", str(background)])
     video = OUT / "curiosidad_short.mp4"
     subtitle_path = srt.resolve().as_posix().replace(":", "\\:")
     vf = f"subtitles='{subtitle_path}':force_style='FontName=DejaVu Sans,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=180'"
-    cmd = [
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(audio),
-        "-vf", vf, "-r", "30", "-s", f"{W}x{H}", "-c:v", "libx264",
-        "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", f"{duration:.2f}",
-        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-shortest", str(video)
-    ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    run([
+        "ffmpeg", "-y", "-i", str(background), "-i", str(audio),
+        "-vf", vf, "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", "-t", f"{duration:.2f}", "-c:a", "aac",
+        "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(video)
+    ])
     return video
 
 
@@ -184,14 +219,12 @@ def upload(video, title, description):
     if not token:
         raise RuntimeError("Falta el secreto YOUTUBE_TOKEN_JSON.")
     info = json.loads(token)
-    credentials = Credentials.from_authorized_user_info(
-        info, scopes=["https://www.googleapis.com/auth/youtube.upload"]
-    )
+    credentials = Credentials.from_authorized_user_info(info, scopes=["https://www.googleapis.com/auth/youtube.upload"])
     youtube = build("youtube", "v3", credentials=credentials)
     body = {
         "snippet": {
             "title": title[:100],
-            "description": description[:4000] + "\n\nCréditos de imágenes: consulta media_credits.txt en los archivos del vídeo.",
+            "description": description[:4000] + "\n\nCréditos de recursos visuales: consulta media_credits.txt en los archivos del vídeo.",
             "categoryId": "27", "defaultLanguage": "es"
         },
         "status": {
@@ -210,22 +243,35 @@ def main():
     data = gemini_script()
     scenes = data["scenes"]
     narration = " ".join(scene["narration"].strip() for scene in scenes)
-    credits, slides = [], []
-    for i, scene in enumerate(scenes, 1):
-        image, credit = find_commons_image(scene["image_query"], i)
-        credits.append(credit)
-        slides.append(make_slide(image, data["title"], i))
-        print(f"Escena {i}/{len(scenes)} preparada.")
-    (OUT / "media_credits.txt").write_text("\n".join(credits), encoding="utf-8")
-    audio = asyncio.run(make_voice(narration))
+    voice = make_voice(narration)
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(audio)],
+         "-of", "default=noprint_wrappers=1:nokey=1", str(voice)],
         capture_output=True, text=True, check=True
     )
     duration = float(probe.stdout.strip())
+    weights = [max(1, len(scene["narration"].split())) for scene in scenes]
+    total_words = sum(weights)
+    credits, segments = [], []
+    cursor = 0.0
+    for i, (scene, weight) in enumerate(zip(scenes, weights), 1):
+        segment_duration = duration - cursor if i == len(scenes) else duration * weight / total_words
+        media_type, media_path, credit = commons_media(scene["image_query"], i, want_video=True)
+        credits.append(credit)
+        if media_type == "video":
+            print(f"Escena {i}: clip de vídeo descargado.")
+        else:
+            if media_path is None:
+                media_path = fallback_image(i)
+                media_type = "image"
+                print(f"Escena {i}: fondo animado de reserva.")
+            else:
+                print(f"Escena {i}: imagen con movimiento (no se encontró clip de vídeo).")
+        segments.append(make_segment(media_type, media_path, i, segment_duration))
+        cursor += segment_duration
+    (OUT / "media_credits.txt").write_text("\n".join(credits), encoding="utf-8")
     subtitles = make_srt(scenes, duration)
-    video = render(slides, audio, duration, subtitles)
+    video = render(segments, voice, duration, subtitles)
     (OUT / "video_info.txt").write_text(
         f"Título: {data['title']}\nDuración: {duration:.1f} segundos\nFormato: 1080x1920 vertical\n",
         encoding="utf-8"
