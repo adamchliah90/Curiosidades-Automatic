@@ -345,7 +345,7 @@ def make_thumbnail(source,title):
     d.rounded_rectangle((62,54,340,104),radius=18,fill=(4,17,39,225),outline=(66,176,255,255),width=2)
     d.text((82,66),"DATO NEXO",font=brand,fill=(104,203,255,255))
     d.rounded_rectangle((64,145,280,185),radius=12,fill=(255,203,66,255))
-    d.text((82,154),"CURIOSIDAD",font=tag,fill=(16,25,42,255))
+    d.text((82,154),os.getenv("THUMBNAIL_LABEL","CURIOSIDAD"),font=tag,fill=(16,25,42,255))
     # Ajusta el titular a un máximo de tres líneas legibles.
     words=title.split(); lines=[]; current=""
     for word in words:
