@@ -1,7 +1,7 @@
 import argparse, asyncio, html, json, os, re, shutil, subprocess, time
 from pathlib import Path
 import edge_tts, requests
-from PIL import Image, ImageDraw, ImageOps, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
