@@ -173,7 +173,7 @@ def render(slides, audio, duration, srt):
         "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(audio),
         "-vf", vf, "-r", "30", "-s", f"{W}x{H}", "-c:v", "libx264",
         "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", f"{duration:.2f}",
-        "-c:a", "aac", "-b:a", "128k", "-shortest", str(video)
+        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-shortest", str(video)
     ]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return video
