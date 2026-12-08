@@ -13,6 +13,7 @@ Generador experimental de vídeos de curiosidades en español.
 - Gemini redacta con estructura de gancho, desarrollo y cierre; Edge TTS narra; Commons busca recursos; FFmpeg monta y subtitula.
 - Cada escena incorpora una cabecera visual de DatoNexo, título de capítulo y barra de progreso. Los fondos de reserva usan un diseño gráfico de marca en lugar de un simple degradado.
 - Subtítulos más grandes, en negrita y con fondo semitransparente para mejorar la lectura en móvil.
+- Los vídeos largos incluyen una miniatura personalizada 1280×720 y capítulos con marcas de tiempo en la descripción.
 - Los guiones piden títulos de escena, búsquedas visuales concretas, variedad de datos y mayor rigor al distinguir hechos de hipótesis.
 
 ## Recursos visuales
