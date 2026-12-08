@@ -39,7 +39,7 @@ Incluye exactamente 6 escenas. Empieza con un gancho fuerte, desarrolla el dato 
     }, timeout=90)
     response.raise_for_status()
     raw = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-    raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw)
+    raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     data = json.loads(raw)
     scenes = data.get("scenes", [])
     if not data.get("title") or len(scenes) < 5:
