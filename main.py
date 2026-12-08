@@ -386,7 +386,12 @@ def generate_one(kind, topic=None):
         segments.append(make_segment(media,path,i,span,scene=scene,total=len(scenes))); cursor+=span
     (OUT/"media_credits.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf-8")
     description=build_description(data,scenes,duration,kind)
-    thumbnail=make_thumbnail(segments[0],data["title"]) if kind=="long" else None
+    thumbnail=None
+    if kind=="long":
+        try:
+            thumbnail=make_thumbnail(segments[0],data["title"])
+        except Exception as exc:
+            print("Aviso: no se pudo crear la miniatura personalizada:",exc)
     info={"title":data["title"],"description":description,"duration_seconds":round(duration,2),"format":f"{W}x{H}","thumbnail":str(thumbnail) if thumbnail else None,"sources_suggested_by_model":data.get("sources",[])}
     if topic: info["pair_topic"]=topic
     (OUT/"video_info.json").write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding="utf-8")
